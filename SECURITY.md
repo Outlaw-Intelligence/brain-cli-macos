@@ -54,6 +54,15 @@ See [the operator guide](START-HERE.md) for the full trust model.
 memory for the duration of a run. It writes no cache, index, or state to disk,
 and nothing persists between invocations.
 
+## Sharing results and builds
+
+Run examples against the bundled notes before selecting a real folder. Keep
+notes and lesson stores outside this checkout. Ignore rules are a convenience,
+not an access control. Review staged changes and author metadata before pushing.
+Do not attach real search output, local binaries, logs or databases to issues.
+Compiler diagnostics and binaries can include local build paths. No prebuilt
+binary is required. Build from a reviewed revision and keep macOS protections on.
+
 ## Reporting a vulnerability
 
 Please report security issues privately to the project maintainers through the

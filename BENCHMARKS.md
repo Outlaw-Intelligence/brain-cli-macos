@@ -1,5 +1,37 @@
 # Benchmarks
 
+## Apple Silicon: process startup, batch queries and memory
+
+One local run on Apple M5 Pro, macOS 27.2.1, arm64, Rust 1.95.0, with Obsidian
+closed. The Rust CLI was built from source, using the locked dependencies.
+The optional measurement script uses Python 3.9+ and macOS `/usr/bin/time`.
+Run from the project root:
+
+```sh
+RUSTFLAGS="--remap-path-prefix=$HOME=/local" cargo build --release --locked
+python3 -IB measure_mac.py
+```
+
+| Generated notes | Fresh median / p95 (ms) | Warm batch median / p95 (ms) | Batch peak RSS (bytes) |
+| ---: | ---: | ---: | ---: |
+| 256 | 6.762 / 8.895 | 2.786 / 2.843 | 4,882,432 |
+| 1,024 | 20.268 / 22.295 | 10.824 / 11.143 | 6,848,512 |
+
+The release profile enables thin link-time optimization and strips symbols.
+This executable was 1,416,240 bytes (1.35 MiB). The previous local release
+build was 1,730,176 bytes. Build paths and compiler versions can affect size.
+
+Each fixture is a short note with a unique term in both its filename and line 3.
+Each mode runs 33 queries and discards the first timing. Fresh includes creation
+of each process and output collection. Batch measures a write, flush and one
+reply from the same child. The script checks the first path and line outside
+the timed section. RSS comes from a separate, fully checked batch. It excludes
+Python and is not total machine memory. The OS file cache was not flushed.
+A real vault with longer notes, common terms or other I/O can behave differently.
+These workloads do not compare different products.
+
+## Additional Rust regression benchmark
+
 This document describes the retrieval benchmarks in `tests/relevance.rs`.
 
 ## What is benchmarked
@@ -44,7 +76,7 @@ for any particular real vault.
 - p50/p95 are computed over the warm queries (32 minus the excluded cold one).
 - No timing threshold is asserted; the benchmark reports, it does not gate.
 
-## No unsupported comparisons
+### Scope of the Rust test
 
 The benchmark reports its own metadata. It does not compare against other tools,
 versions, or hardware, and no cross-run or cross-platform comparison is implied

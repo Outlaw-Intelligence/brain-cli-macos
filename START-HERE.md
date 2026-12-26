@@ -1,6 +1,6 @@
 # Brain for macOS • standalone source candidate
 
-From a source checkout, build first with `cargo build --release --locked`. Run `./"Try Brain.command"` from this directory or open the local command file in Finder. It runs the release binary with generated notes, then starts separate local CLI processes for a recorded failure, a reviewed fix, two uses and retirement. The synthetic reviewer is a test fixture, not human approval. No network, agent, install, scheduler, automatic skill update or real notes required. Requires macOS and /usr/bin/python3 (tested 3.9.6). This is a private test build, not notarized for distribution. Do not bypass platform protections.
+From a source checkout, build first with `cargo build --release --locked`. Run `./"Try Brain.command"` from this directory or open the local command file in Finder. It runs the release binary with generated notes, then starts separate local CLI processes for a recorded failure, a reviewed fix, two uses and retirement. The synthetic reviewer is a test fixture, not human approval. No network, agent, install, scheduler, automatic skill update or real notes required. Requires macOS and /usr/bin/python3 (tested 3.9.6). This is a local source build, not notarized for distribution. Do not bypass platform protections.
 
 ## Optional supervised install (candidate, not a stable release)
 
