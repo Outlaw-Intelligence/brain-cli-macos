@@ -1,5 +1,7 @@
 # Brain CLI for macOS
 
+[Hermes Agent skill](#hermes-agent-add-on) · [Build on Mac](#first-search-on-a-mac) · [Benchmarks](BENCHMARKS.md)
+
 **Search your Markdown notes without opening Obsidian.** Brain reads a folder
 directly and returns ranked matches with relative file paths, line numbers and
 snippets. Pipe JSON to a script, look up a decision from Terminal, or follow
@@ -33,6 +35,31 @@ Use Brain for local, read-only shell pipelines. An app-backed MCP integration
 can be a better fit for editing, plugin features, or an assistant that expects
 a tool server. Some MCP servers also work directly on files. The benchmark below measures Brain alone. It does not establish a speed or
 memory advantage over every MCP server.
+
+## Hermes Agent add-on
+
+[Brain for Hermes](skills/brain-macos/SKILL.md) is an optional community skill,
+not an official Nous Research plugin. It guides Hermes to search an approved
+folder and cite supporting lines. The CLI works independently.
+
+1. Build the CLI below and check the bundled example. Keep the executable in
+   a trusted location. The skill does not install Rust or the CLI.
+2. Review the linked skill. With Hermes Agent installed, run this in Terminal
+   for the desired profile and review any prompts:
+
+   ```sh
+   hermes skills install https://raw.githubusercontent.com/Outlaw-Intelligence/brain-cli-macos/3ac8434d1d5f5a6bdde0219687a6527343e214ee/skills/brain-macos/SKILL.md
+   ```
+
+   Reviewed SKILL.md SHA256: `266531fc6839c127b639e89b9044a3a7dab114e5930a9a382db0661122d61d67`.
+
+3. Start a fresh Hermes session at the project root. Ask: “Use brain-macos
+   with the local release build. Search only examples/notes for rainwater.
+   Cite the file and line.” Expect `Garden.md:3`.
+
+Brain searches locally. Hermes can send the query and snippets to its model
+provider and record them in logs. Use only material approved for that context.
+The skill does not ingest a vault, run a background service or save lessons.
 
 ## First search on a Mac
 
