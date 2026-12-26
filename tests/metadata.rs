@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c Fix2 — metadata guard regressions.
+// metadata guard regressions.
 //
 // Covers:
 //   - `list --sizes` and `stats` report exact sizes of regular files.

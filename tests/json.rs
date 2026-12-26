@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c R1 — global `--json` machine-readable search output.
+// global `--json` machine-readable search output.
 //
 // Contract under test:
 //   - `brain --json search <query>` emits a single JSON document on stdout

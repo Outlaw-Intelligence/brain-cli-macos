@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c OSS17 — portable vault resolution.
+// portable vault resolution.
 //
 // The CLI must not hardcode a personal default vault path or branding. It
 // requires an explicit --vault or a nonempty OBSIDIAN_VAULT_PATH fallback

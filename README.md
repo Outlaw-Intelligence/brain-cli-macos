@@ -1,7 +1,76 @@
-# brain
+# Brain CLI for macOS
 
-A fast, read-only command-line tool for searching and ranking a markdown
-vault — an Obsidian-style folder of `.md` notes.
+**Search your Markdown notes without opening Obsidian.** Brain reads a folder
+directly and returns ranked matches with relative file paths, line numbers and
+snippets. Pipe JSON to a script, look up a decision from Terminal, or follow
+wikilinks across notes. An ordinary Markdown directory works too.
+
+```console
+$ ./target/release/brain --vault examples/notes --json find rainwater
+{"count":1,"results":[{"line":3,"path":"Garden.md","reason":"phrase","snippet":"Collect rainwater in a covered barrel."}],"truncated":false}
+```
+
+## Why use it on a Mac?
+
+* **No running app required.** Search needs no plugin, local REST endpoint,
+  MCP server, embedding model or account. Brain reads saved files, not unsaved
+  edits or Obsidian's in-memory state.
+* **Native Rust executable.** Verified on Apple Silicon. macOS path guards
+  reject symlinked roots. Larger collections use bounded parallel reads.
+* **One command or a batch.** `find` exits after one query. `find-batch` reuses
+  derived data in memory, checks the files again, and leaves no index behind.
+
+On an Apple M5 Pro with Obsidian closed, a release build took **10.824 ms median**
+per warm batch query across 1,024 short generated notes. A separate batch run
+peaked at **6.53 MiB RSS**. These are sample measurements, not guarantees.
+[Reproduce the benchmark](BENCHMARKS.md) or [review the safety model](SECURITY.md).
+
+### Brain or an Obsidian MCP server?
+
+Use Brain for local, read-only shell pipelines. An app-backed MCP integration
+can be a better fit for editing, plugin features, or an assistant that expects
+a tool server. Some MCP servers also work directly on files. We have not measured
+an equivalent MCP workload, so these numbers do not establish a speed or memory
+advantage over MCP.
+
+## First search on a Mac
+
+You need Git, the Xcode command line tools and stable Rust with Cargo. No account,
+model, API key, Python or background service is needed for search. The first
+build may download crates. From a new directory:
+
+```sh
+git clone https://github.com/Outlaw-Intelligence/brain-cli-macos.git
+cd brain-cli-macos
+cargo build --release --locked
+./target/release/brain --vault "$(pwd -P)/examples/notes" --json find rainwater
+```
+
+Expect `Garden.md`, line 3, and a snippet mentioning `rainwater`. For a literal
+starting with a dash, use `find -- -mulch`. To search your own notes, replace
+the example path with a physical folder of Markdown files. Use only trusted,
+non-sensitive examples when evaluating the tool. Do not search the entire build tree:
+`target/` can contain large test fixtures. A citation is evidence to check,
+not a generated answer. Search runs locally and exits.
+
+**Source distribution.** This is the standalone CLI and an optional manual lesson
+store, not a hosted service or agent integration. No private lessons or agent
+configuration are needed or included. See [setup and limits](START-HERE.md).
+
+## Check a result before relying on it
+
+Ranking is lexical, not semantic. A filename-only hit can have a null line.
+In the bundled synthetic evaluation, the expected note appeared first for
+74 of 82 answerable queries and in the top five for 76. All 25 negative queries
+correctly returned no answers. Six expected answers lacked literal evidence;
+for example `ci cd` did not match a note about continuous deployment. Write
+aliases in the note when terminology differs. Always inspect the cited text.
+
+To query twice without launching a second process:
+
+```sh
+printf '%s\n' rainwater shelves | ./target/release/brain --vault "$(pwd -P)/examples/notes" --json find-batch
+```
 
 ## Platform
 
@@ -19,6 +88,16 @@ cargo build --locked
 
 The binary is `target/debug/brain` (or `target/release/brain` after
 `cargo build --release --locked`).
+
+## Optional local learning companion
+
+Build with `cargo build --release --locked`, then run `./"Try Brain.command"`
+on macOS with system Python 3.9 or newer. This exercises citations and the lesson
+lifecycle on generated notes. See [the operator guide](START-HERE.md) for the
+JSON workflow and `python3 -IB test_learning.py` for regression tests.
+Unlike the read-only Rust CLI, `oi.py` saves plaintext in an explicit private
+store. Use non-sensitive examples only. It never trains a model, installs a
+skill, or automatically approves real lessons. Keep stores outside Git.
 
 ## Configuring the vault
 

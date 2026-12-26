@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c Product19 — held-out synthetic retrieval benchmark.
+// held-out synthetic retrieval benchmark.
 //
 // Executable, offline integration tests over a fixed synthetic corpus. The
 // corpus and queries are held out (fixed up front, not tuned to the
