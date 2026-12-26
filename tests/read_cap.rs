@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c FinalC MEM-01 — per-file content size cap regressions.
+// per-file content size cap regressions.
 //
 // Covers the documented 8 MiB per-file maximum enforced while reading guarded
 // content:

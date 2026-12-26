@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c GraphJSON — machine-readable graph output.
+// machine-readable graph output.
 //
 // Covers --json for graph, links, backlinks, orphans:
 //   - graph: {nodes:[strings], edges:[{source,target}], unresolved:[{source,target}]}

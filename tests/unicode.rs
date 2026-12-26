@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c P1 — Unicode search/highlight regressions.
+// Unicode search/highlight regressions.
 //
 // These tests reproduce the exit-101 panic in `highlight_match` when a search
 // query contains (or matches across) characters whose `to_lowercase()` changes

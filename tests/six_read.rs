@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c SixD — guarded content read regressions for the
+// guarded content read regressions for the
 // preallocated 8 MiB-capped read path (read_vault_content).
 //
 // SixD preallocates the read buffer from the same guarded handle's metadata

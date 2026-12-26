@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c Frame13 — find-batch error contract + Unicode parity.
+// find-batch error contract + Unicode parity.
 //
 // Frame13 RED (CTO + Security): a failing query in the middle of a batch
 // ("alpha", "!!!", "bravo") used to emit only alpha's result plus a plain

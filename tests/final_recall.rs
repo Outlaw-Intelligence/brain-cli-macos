@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c FinalC — independent generalization and negative tests
+// independent generalization and negative tests
 // for the recall ranking.
 //
 // These tests are INDEPENDENT of the held-out evaluation scoreboard

@@ -3,6 +3,30 @@
 A fast, read-only command-line tool for searching and ranking a markdown
 vault — an Obsidian-style folder of `.md` notes.
 
+## First search on a Mac
+
+You need Git, the Xcode command line tools and stable Rust with Cargo. No account,
+model, API key, Python or background service is needed for search. The first
+build may download crates. From a new directory:
+
+```sh
+git clone --branch feat/mac-learning https://github.com/Outlaw-Intelligence/brain-cli-macos.git
+cd brain-cli-macos
+cargo build --release --locked
+./target/release/brain --vault "$(pwd -P)/examples/notes" --json find rainwater
+```
+
+Expect `Garden.md`, line 3, and a snippet mentioning `rainwater`. For a literal
+starting with a dash, use `find -- -mulch`. To search your own notes, replace
+the example path with a physical folder of Markdown files. Use only trusted,
+non-sensitive examples for this candidate. Do not search the entire build tree:
+`target/` can contain large test fixtures. A citation is evidence to check,
+not a generated answer. Search runs locally and exits.
+
+**Candidate branch.** This is the standalone CLI and an optional manual lesson
+store, not a hosted service or agent integration. No private lessons or agent
+configuration are needed or included. See [setup and limits](START-HERE.md).
+
 ## Platform
 
 `brain` is macOS-specific. Guarded file opens rely on the Darwin-only

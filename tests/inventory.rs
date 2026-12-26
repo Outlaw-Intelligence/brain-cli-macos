@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c R5 — `--json` for list, stats, and read.
+// `--json` for list, stats, and read.
 //
 // Contract under test:
 //   - `list --json` emits {results:[{path}], count} with sorted vault-relative

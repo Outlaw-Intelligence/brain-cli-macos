@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c P1 — graph command regressions.
+// graph command regressions.
 //
 // Requirements under test:
 //   - include isolated and leaf notes as nodes

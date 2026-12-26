@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c Pre6 — `--json` for frontmatter.
+// `--json` for frontmatter.
 //
 // Contract under test:
 //   - `frontmatter --json` emits {path, present, raw}.
@@ -308,7 +308,7 @@ fn frontmatter_human_unchanged() {
 // ---------------------------------------------------------------------------
 // Fix6 regressions — human path must share the strict Pre6 extractor.
 //
-// R5 Security/COO finding: an unclosed `---` followed by body lines made the
+// Regression: an unclosed `---` followed by body lines made the
 // human frontmatter command parse and print the body, exiting zero. The human
 // path must now reject unclosed frontmatter nonzero without echoing the note,
 // and must honour BOM / CRLF / closing-at-EOF / indented-delimiter rules.

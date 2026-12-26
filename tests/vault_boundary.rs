@@ -1,4 +1,4 @@
-//! Integration tests for the read-only vault boundary (BRAIN-CLI-1850f72c v0.2 P0).
+//! Integration tests for the read-only vault boundary.
 //!
 //! All synthetic fixtures live under target/ (never a real vault).
 //! Tests invoke the built binary via CARGO_BIN_EXE_brain.

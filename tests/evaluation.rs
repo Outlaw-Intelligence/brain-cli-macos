@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c BuildR20c — deterministic synthetic held-out regression
+// deterministic synthetic held-out regression
 // scoreboard.
 //
 // Builds a fixed synthetic corpus (24 notes) and a held-out query set (107

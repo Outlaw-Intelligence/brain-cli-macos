@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c Fix1 — guard regressions.
+// guard regressions.
 //
 // Covers:
 //   - Context saturation: `--context 18446744073709551615` (usize::MAX) must

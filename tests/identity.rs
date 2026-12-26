@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850 bound-3 — verified::open identity regressions.
+// verified::open identity regressions.
 //
 // Covers:
 //   - Positive: the original file opens when the expected parent

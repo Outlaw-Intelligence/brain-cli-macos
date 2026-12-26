@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c — search correctness regressions.
+// search correctness regressions.
 //
 // Repairs `search --context N` so it displays the ACTUAL numbered surrounding
 // lines, clipped at file boundaries. Bare `--context` means 1. Normal search

@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c CycleA4 — LAT-04 regression: the bounded parallel
+// LAT-04 regression: the bounded parallel
 // cached collection (collect_content_files_parallel in src/rank.rs) must
 // produce results identical to the sequential cold collection across vault
 // shapes: 8+ root dirs (partitioned across the four scoped workers), mixed

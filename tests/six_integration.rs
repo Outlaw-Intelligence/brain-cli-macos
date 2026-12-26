@@ -1,4 +1,4 @@
-// BRAIN-CLI-1850f72c FinishE — practical CLI agent integration, verified through
+// practical CLI agent integration, verified through
 // the actual executable against an isolated synthetic fixture.
 //
 // Contract under test (the FinishE agent seam):
