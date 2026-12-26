@@ -20,24 +20,31 @@ $ ./target/release/brain --vault examples/notes --json find rainwater
 * **One command or a batch.** `find` exits after one query. `find-batch` reuses
   derived data in memory, checks the files again, and leaves no index behind.
 
-On an Apple M5 Pro with Obsidian closed, a release build took **10.824 ms median**
-per warm batch query across 1,024 short generated notes. A separate batch run
-peaked at **6.53 MiB RSS**. These are sample measurements, not guarantees.
+On an Apple M5 Pro with Obsidian closed, 1,024 short generated notes took
+**3.845 ms per warm query** (median) in one `find-batch` process, versus
+**20.554 ms** launching `find` each time. A separate batch peaked at **6 MiB RSS**.
+For repeated queries, keep the process open and read one JSON reply per line.
+These are sample measurements, not guarantees.
 [Reproduce the benchmark](BENCHMARKS.md) or [review the safety model](SECURITY.md).
 
 ### Brain or an Obsidian MCP server?
 
 Use Brain for local, read-only shell pipelines. An app-backed MCP integration
 can be a better fit for editing, plugin features, or an assistant that expects
-a tool server. Some MCP servers also work directly on files. We have not measured
-an equivalent MCP workload, so these numbers do not establish a speed or memory
-advantage over MCP.
+a tool server. Some MCP servers also work directly on files. The benchmark below measures Brain alone. It does not establish a speed or
+memory advantage over every MCP server.
 
 ## First search on a Mac
 
-You need Git, the Xcode command line tools and stable Rust with Cargo. No account,
+[Download the source ZIP](https://github.com/Outlaw-Intelligence/brain-cli-macos/archive/refs/heads/main.zip)
+or [browse releases](https://github.com/Outlaw-Intelligence/brain-cli-macos/releases).
+Released under the [MIT License](LICENSE). This is source code, not a signed
+Mac application. If you downloaded the ZIP, unzip it, open Terminal in the
+extracted directory and start with the `cargo build` line below.
+
+You need the Xcode command line tools and stable Rust with Cargo. No account,
 model, API key, Python or background service is needed for search. The first
-build may download crates. From a new directory:
+build may download crates. To use Git instead of the ZIP:
 
 ```sh
 git clone https://github.com/Outlaw-Intelligence/brain-cli-macos.git

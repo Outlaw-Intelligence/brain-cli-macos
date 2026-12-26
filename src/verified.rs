@@ -8,6 +8,10 @@ use std::{
 };
 
 pub(crate) fn open(path: &Path, parent: (u64, u64), ino: u64) -> Result<File> {
+    let dir = directory(path, parent)?;
+    Ok(leaf(&dir, path, parent, ino)?.0)
+}
+pub(crate) fn directory(path: &Path, parent: (u64, u64)) -> Result<File> {
     let dir = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW_ANY | libc::O_DIRECTORY | libc::O_NONBLOCK)
@@ -17,9 +21,12 @@ pub(crate) fn open(path: &Path, parent: (u64, u64), ino: u64) -> Result<File> {
         (meta.dev(), meta.ino()) == parent,
         "directory identity changed"
     );
+    Ok(dir)
+}
+pub(crate) fn leaf(dir: &File, path: &Path, parent: (u64, u64), ino: u64) -> Result<(File, u64)> {
     let name = path.file_name().context("missing file name")?;
     let file = File::from(openat(
-        &dir,
+        dir,
         name,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
         Mode::empty(),
@@ -29,5 +36,5 @@ pub(crate) fn open(path: &Path, parent: (u64, u64), ino: u64) -> Result<File> {
         md.is_file() && md.dev() == parent.0 && md.ino() == ino,
         "file identity changed"
     );
-    Ok(file)
+    Ok((file, md.len()))
 }

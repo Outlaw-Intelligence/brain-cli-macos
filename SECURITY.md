@@ -10,9 +10,14 @@ report a vulnerability.
   symlinked root is rejected, and the root must be a directory.
 - **Guarded opens.** Direct reads use `O_NOFOLLOW_ANY` and `O_NONBLOCK`.
   Identity-checked reads verify the parent directory, open the leaf relative
-  to that handle without following links, and check file type and identity. The metadata check and the content read
-  share one file handle, closing the check-then-read (symlink-swap) race. No
-  `unsafe` code is used.
+  to that handle without following links, and check file type and identity. For large single-directory batches, the process may
+  hold up to 2,048 verified files open until the next query or exit, subject
+  to descriptor limits. Reuse checks the current directory entry, identity
+  and read permission, then reads the pinned file again from offset zero.
+  Metadata alone never authorizes reuse of cached content. These checks are
+  not an atomic snapshot or a defense against hostile concurrent writers.
+  Use trusted local vaults and ordinary, unprivileged accounts. No `unsafe`
+  code is used.
 - **Boundary enforcement.** Vault-relative inputs must be relative, free of
   parent traversal (`..`), and free of symlinks at any component. Missing paths
   and wrong types are rejected. File inputs must be regular `.md` files.

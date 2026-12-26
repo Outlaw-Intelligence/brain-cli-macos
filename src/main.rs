@@ -344,6 +344,9 @@ fn decode_content(path: &Path, file: fs::File) -> Result<String> {
     // of the file's real size. Fail-safe: any error or staleness degrades to
     // an empty hint, and correctness never depends on it.
     let hint = file.metadata().map(|md| md.len()).unwrap_or(0);
+    decode_sized(path, file, hint)
+}
+fn decode_sized(path: &Path, file: impl Read, hint: u64) -> Result<String> {
     let cap = usize::try_from(hint.min(MAX_FILE_BYTES.saturating_add(1))).unwrap_or(0);
     let mut bytes = Vec::with_capacity(cap);
     // Read at most limit+1 bytes from the same guarded handle. A file at or

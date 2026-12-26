@@ -462,3 +462,25 @@ fn warm_latency_and_top5_stability() {
         );
     }
 }
+#[test]
+fn warm_siblings_reread_and_respect_revocation() {
+    let root = fixture("warm_siblings");
+    for i in 0..320 {
+        write(&format!("s{i}.md"), "ordinary", &root);
+    }
+    let note = write("selected.md", "alpha", &root);
+    let mut b = Batch::spawn(&root, 5);
+    assert_matches_fresh(&b.query("alpha"), &root, "alpha", 5);
+    fs::write(&note, "bravo").unwrap();
+    for q in ["alpha", "bravo"] {
+        assert_matches_fresh(&b.query(q), &root, q, 5);
+    }
+    fs::set_permissions(&note, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&note).is_err() {
+        let err = b.query("bravo");
+        assert_eq!(err, serde_json::json!({"error":"find-batch query failed"}));
+        b.stdin = None;
+        assert_eq!(b.child.wait().unwrap().code(), Some(1));
+    }
+    fs::set_permissions(&note, fs::Permissions::from_mode(0o600)).unwrap();
+}

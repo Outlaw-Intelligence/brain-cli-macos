@@ -14,12 +14,14 @@ python3 -IB measure_mac.py
 
 | Generated notes | Fresh median / p95 (ms) | Warm batch median / p95 (ms) | Batch peak RSS (bytes) |
 | ---: | ---: | ---: | ---: |
-| 256 | 6.762 / 8.895 | 2.786 / 2.843 | 4,882,432 |
-| 1,024 | 20.268 / 22.295 | 10.824 / 11.143 | 6,848,512 |
+| 256 | 6.729 / 7.786 | 1.054 / 1.117 | 4,669,440 |
+| 1,024 | 20.554 / 23.043 | 3.845 / 4.154 | 6,291,456 |
 
 The release profile enables thin link-time optimization and strips symbols.
-This executable was 1,416,240 bytes (1.35 MiB). The previous local release
-build was 1,730,176 bytes. Build paths and compiler versions can affect size.
+This executable was 1,449,680 bytes. Build paths and compiler versions can affect size.
+Batch reads still check permissions, identities and file contents. The fast path
+can keep verified files open for a single directory with enough file descriptors.
+Nested collections, low descriptor limits and changing notes may take longer.
 
 Each fixture is a short note with a unique term in both its filename and line 3.
 Each mode runs 33 queries and discards the first timing. Fresh includes creation

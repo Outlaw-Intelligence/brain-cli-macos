@@ -76,9 +76,55 @@
 use crate::fold::{fold_char_len, fold_str};
 use anyhow::{bail, Context, Result};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Arc;
+/// A descriptor is retained only between consecutive queries. Always check
+/// the current directory entry and access again, then reread every byte.
+struct Handle {
+    parent: (u64, u64),
+    ino: u64,
+    file: File,
+}
+impl Handle {
+    fn read(
+        dir: &File,
+        path: &Path,
+        parent: (u64, u64),
+        ino: u64,
+        old: Option<Self>,
+    ) -> Result<(String, Self)> {
+        use rustix::fs::{accessat, statat, Access, AtFlags, FileType};
+        struct Positioned<'a>(&'a File, u64);
+        impl std::io::Read for Positioned<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                use std::os::unix::fs::FileExt;
+                let n = self.0.read_at(buf, self.1)?;
+                self.1 += n as u64;
+                Ok(n)
+            }
+        }
+        let (item, hint) = if let Some(h) = old.filter(|h| h.parent == parent && h.ino == ino) {
+            let name = path.file_name().context("missing file name")?;
+            let meta = statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+            anyhow::ensure!(
+                FileType::from_raw_mode(meta.st_mode) == FileType::RegularFile
+                    && meta.st_dev as u64 == parent.0
+                    && meta.st_ino == ino,
+                "identity changed"
+            );
+            accessat(dir, name, Access::READ_OK, AtFlags::SYMLINK_NOFOLLOW)?;
+
+            (h, meta.st_size.max(0) as u64)
+        } else {
+            let (file, len) = crate::verified::leaf(dir, path, parent, ino)?;
+            (Self { parent, ino, file }, len)
+        };
+        let data = crate::decode_sized(path, Positioned(&item.file, 0), hint)?;
+        Ok((data, item))
+    }
+}
 
 use crate::{collect_content_files, is_excluded_component, is_markdown_path, validate_vault};
 
@@ -335,6 +381,7 @@ impl CachedDoc {
 /// maps the cache already holds; it adds no I/O and no metadata shortcuts.
 #[derive(Default)]
 pub struct FindCache {
+    handles: Vec<Option<Handle>>,
     entries: HashMap<PathBuf, Arc<CachedDoc>>,
     df: HashMap<String, usize>,
 }
@@ -468,7 +515,11 @@ pub fn cmd_find_cached(
 /// worker to the main thread.
 enum StreamMsg {
     /// A successfully read file: its index in `files` and its owned content.
-    Read { index: usize, content: String },
+    Read {
+        index: usize,
+        content: String,
+        handle: Option<Handle>,
+    },
     /// A guarded read failed; the first error received is propagated.
     Failed(anyhow::Error),
     /// A worker has finished — successfully, on failure, or while unwinding
@@ -519,6 +570,7 @@ fn read_files_streaming(
     docs: &mut Vec<Arc<CachedDoc>>,
 ) -> Result<()> {
     let n = files.len();
+    let mut previous = std::mem::take(&mut cache.handles);
     if n == 0 {
         return Ok(());
     }
@@ -538,7 +590,75 @@ fn read_files_streaming(
         }
         return Ok(());
     }
-    let n_workers = bounded_read_workers(n);
+    let first = &files[0];
+    let parent_path = first.path.parent().map(Path::as_os_str);
+    let shared = if files
+        .iter()
+        .all(|p| p.parent == first.parent && p.path.parent().map(Path::as_os_str) == parent_path)
+    {
+        Some(crate::verified::directory(first, first.parent)?)
+    } else {
+        None
+    };
+    let dir = shared.as_ref();
+    use rustix::process::{getrlimit, Resource};
+    let ceiling = getrlimit(Resource::Nofile).current.unwrap_or(u64::MAX);
+    let keep = dir.is_some() && n <= 2048 && ceiling >= ((2 * n + 96) as u64);
+    if !keep || previous.len() != n {
+        previous.clear();
+    }
+    // On stable batches, check full bytes in the reader threads and return
+    // only ordered references. A change falls through to the normal update
+    // path. Read errors always propagate, never trigger a retry.
+    if let Some(d) = dir.filter(|_| !previous.is_empty() && previous.iter().all(Option::is_some)) {
+        let entries = &cache.entries;
+        let chunk = n.div_ceil(bounded_read_workers(n).min(6));
+        let mut current = Vec::with_capacity(n);
+        std::thread::scope(|s| -> Result<()> {
+            let mut jobs = Vec::new();
+            for (paths, handles) in files.chunks(chunk).zip(previous.chunks_mut(chunk)) {
+                jobs.push(s.spawn(move || -> Result<Vec<Arc<CachedDoc>>> {
+                    let mut hits = Vec::with_capacity(paths.len());
+                    for (path, slot) in paths.iter().zip(handles) {
+                        let Some(h) = slot.as_ref() else { break };
+                        if h.ino != path.ino || h.parent != path.parent {
+                            break;
+                        }
+                        let (text, handle) =
+                            Handle::read(d, path, path.parent, path.ino, slot.take())?;
+                        *slot = Some(handle);
+                        let Some(doc) = entries.get(&path.path) else {
+                            break;
+                        };
+                        if doc.content != text {
+                            break;
+                        }
+                        hits.push(Arc::clone(doc));
+                    }
+                    Ok(hits)
+                }));
+            }
+            for job in jobs {
+                current.extend(
+                    job.join()
+                        .map_err(|_| anyhow::anyhow!("reader panicked"))??,
+                );
+            }
+            Ok(())
+        })?;
+        if current.len() == n {
+            crate::verified::directory(first, first.parent)?;
+            cache.handles = previous;
+            docs.extend(current);
+            return Ok(());
+        }
+    }
+    let old: Vec<_> = previous.into_iter().map(std::sync::Mutex::new).collect();
+    let prior = &old;
+    if keep {
+        cache.handles.resize_with(n, || None);
+    }
+    let n_workers = bounded_read_workers(n).min(6);
     // Strict in-flight bound: at most this many unread results may exist at
     // once, no matter how large the individual files are.
     let in_flight_cap = n_workers
@@ -567,12 +687,37 @@ fn read_files_streaming(
                     if i >= n {
                         break;
                     }
-                    match files_ref[i]
-                        .read()
-                        .with_context(|| format!("failed to read {}", files_ref[i].display()))
+                    let path = &files_ref[i];
+                    let read = match dir {
+                        Some(d) if keep => Handle::read(
+                            d,
+                            path,
+                            path.parent,
+                            path.ino,
+                            prior.get(i).and_then(|s| s.lock().ok()?.take()),
+                        )
+                        .map(|(s, h)| {
+                            use std::os::fd::AsRawFd;
+                            // Leave headroom even when the caller inherited open files.
+                            let room = h.file.as_raw_fd() as u64 + 96 < ceiling;
+                            (s, room.then_some(h))
+                        }),
+                        Some(d) => crate::verified::leaf(d, path, path.parent, path.ino)
+                            .and_then(|(f, h)| crate::decode_sized(path, f, h))
+                            .map(|s| (s, None)),
+                        None => path.read().map(|s| (s, None)),
+                    };
+                    match read.with_context(|| format!("failed to read {}", files_ref[i].display()))
                     {
-                        Ok(content) => {
-                            if tx.send(StreamMsg::Read { index: i, content }).is_err() {
+                        Ok((content, handle)) => {
+                            if tx
+                                .send(StreamMsg::Read {
+                                    index: i,
+                                    content,
+                                    handle,
+                                })
+                                .is_err()
+                            {
                                 // Consumer gone: stop pulling work.
                                 break;
                             }
@@ -600,7 +745,14 @@ fn read_files_streaming(
         let mut first_err: Option<anyhow::Error> = None;
         while received < n && done < n_workers {
             match rx.recv() {
-                Ok(StreamMsg::Read { index, content }) => {
+                Ok(StreamMsg::Read {
+                    index,
+                    content,
+                    handle,
+                }) => {
+                    if keep {
+                        cache.handles[index] = handle;
+                    }
                     received += 1;
                     let doc = cache.get_or_insert(vault, &files[index], content);
                     slots[index] = Some(doc);
@@ -629,6 +781,9 @@ fn read_files_streaming(
         Ok::<(), anyhow::Error>(())
     })?;
 
+    if shared.is_some() {
+        crate::verified::directory(first, first.parent)?;
+    }
     // Fail closed on any gap (unreachable unless a worker misbehaved): never
     // emit or cache a partial result set.
     docs.reserve(n);
@@ -717,7 +872,13 @@ fn collect_dir_children(
         }
         let name: &std::ffi::OsStr = OsStrExt::from_bytes(name_bytes);
         let path = Listed {
-            path: dir.join(name),
+            path: {
+                let mut child =
+                    PathBuf::with_capacity(dir.as_os_str().len() + 1 + name_bytes.len());
+                child.push(dir);
+                child.push(name);
+                child
+            },
             parent,
             ino: entry.ino(),
         };
@@ -876,11 +1037,6 @@ fn collect_and_read_files_streaming(
     // O_NOFOLLOW_ANY open fails closed if the root is (or became) a symlink.
     // Root-level markdown files join the output directly.
     let (mut out, mut frontier) = collect_dir_children(vault, None)?;
-    // Number the files in the exact order the previous two-phase pipeline
-    // produced them: root-level markdown first, then each breadth-first
-    // level's files in worker-chunk order.
-    let mut numbered: Vec<(usize, Listed)> = out.drain(..).enumerate().collect();
-
     while !frontier.is_empty() {
         let dirs = std::mem::take(&mut frontier);
         let mut level_files: Vec<Listed> = Vec::new();
@@ -934,11 +1090,7 @@ fn collect_and_read_files_streaming(
         frontier = next;
     }
 
-    // Fused read phase: number the collected files, then stream guarded
-    // rereads straight into the cache with a bounded in-flight window.
-    let offset = numbered.len();
-    numbered.extend(out.drain(..).enumerate().map(|(i, p)| (i + offset, p)));
-    let mut files: Vec<Listed> = numbered.into_iter().map(|(_, p)| p).collect();
+    let mut files = out;
     // Order16 fallback: non-UTF8 paths make the lossy display() tie-break
     // ambiguous, so those vaults fall back to the original sorted order.
     if files.iter().any(|p| p.to_str().is_none()) {
@@ -1363,7 +1515,11 @@ fn find_core(
     // BuildR21: retain_files also applies the exact negative DF delta for
     // each removed document.
     if let Some(c) = cache {
-        c.retain_files(files.iter().map(|x| x.path.as_path()));
+        // The private cache and this query's docs are the only owners after
+        // joining all workers. A missing path leaves a cache-only reference.
+        if c.entries.len() != docs.len() || c.entries.values().any(|d| Arc::strong_count(d) == 1) {
+            c.retain_files(files.iter().map(|x| x.path.as_path()));
+        }
         // BuildR21: read query-term DF straight out of the cache's
         // incrementally maintained global map — O(query_tokens) instead of
         // O(docs x query_tokens) per query. The values are exact: after
