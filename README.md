@@ -20,6 +20,16 @@ cargo build --locked
 The binary is `target/debug/brain` (or `target/release/brain` after
 `cargo build --release --locked`).
 
+## Optional local learning companion
+
+Build with `cargo build --release --locked`, then run `./"Try Brain.command"`
+on macOS with system Python 3.9 or newer. This exercises citations and the lesson
+lifecycle on generated notes. See [the operator guide](START-HERE.md) for the
+JSON workflow and `python3 -IB test_learning.py` for regression tests.
+Unlike the read-only Rust CLI, `oi.py` saves plaintext in an explicit private
+store. Use non-sensitive examples only. It never trains a model, installs a
+skill, or automatically approves real lessons. Keep stores outside Git.
+
 ## Configuring the vault
 
 `brain` has no built-in default vault. Point it at a vault explicitly, either

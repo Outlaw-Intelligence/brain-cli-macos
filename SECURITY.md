@@ -8,9 +8,9 @@ report a vulnerability.
 
 - **Trusted root.** The vault root is the operator-selected trust anchor. A
   symlinked root is rejected, and the root must be a directory.
-- **Guarded opens.** Every content read goes through a single guarded open that
-  combines `O_NOFOLLOW_ANY` and `O_NONBLOCK`, then confirms the opened handle is
-  a regular file via its own metadata. The metadata check and the content read
+- **Guarded opens.** Direct reads use `O_NOFOLLOW_ANY` and `O_NONBLOCK`.
+  Identity-checked reads verify the parent directory, open the leaf relative
+  to that handle without following links, and check file type and identity. The metadata check and the content read
   share one file handle, closing the check-then-read (symlink-swap) race. No
   `unsafe` code is used.
 - **Boundary enforcement.** Vault-relative inputs must be relative, free of
@@ -39,6 +39,14 @@ redirecting it to shared or world-readable locations. Batch (`find-batch`) error
 objects are deliberately generic: they never echo the query, file contents, or
 vault paths. Single-command `--json` error objects may include the failing
 file's path, so treat them as sensitive too.
+
+## Optional companion
+
+The storage guarantee below applies only to the Rust executable. The separate
+`oi.py` helper persists plaintext events and creates temporary search files.
+Use a private local directory outside the checkout, trusted operator and
+non-sensitive examples only. Project filters are not security boundaries.
+See [the operator guide](START-HERE.md) for the full trust model.
 
 ## No persistence
 

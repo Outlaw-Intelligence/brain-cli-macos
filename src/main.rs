@@ -7,10 +7,10 @@ use std::fs;
 use std::io::{BufRead, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
-use walkdir::WalkDir;
 
 mod fold;
 mod rank;
+mod verified;
 
 /// Component names that are never part of the readable vault surface.
 ///
@@ -182,15 +182,6 @@ fn is_excluded_component(name: &str) -> bool {
         .any(|ex| name.eq_ignore_ascii_case(ex))
 }
 
-/// True if any component of `path` is an excluded name.
-///
-/// `path` should already be relative to the vault root so that the root's own
-/// ancestors are not considered.
-fn path_has_excluded_component(path: &Path) -> bool {
-    path.components()
-        .any(|c| c.as_os_str().to_str().is_some_and(is_excluded_component))
-}
-
 /// Validate that the chosen trusted vault root exists, is a directory, and is
 /// not itself a symlink.
 ///
@@ -316,17 +307,60 @@ fn open_vault_content(path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+/// MEM-01: maximum size of a single vault file's content, in bytes (8 MiB).
+///
+/// Every guarded content read enforces this cap on the same file handle it
+/// reads from (via `Read::take`, see [`read_vault_content`]), not via metadata
+/// alone: a file larger than the cap is rejected with an error and a nonzero
+/// exit — never truncated, never partially emitted. Files at or below the cap
+/// read in full.
+pub(crate) const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
 /// Read a vault content file through the guarded open (see `open_vault_content`).
 ///
 /// Every vault content read goes through this helper so the metadata check and
 /// the content read share one file handle — closing the check-then-read race
 /// that a separate `symlink_metadata` + `read_to_string` pair would leave open.
+///
+/// MEM-01: the read is additionally capped at [`MAX_FILE_BYTES`] on that same
+/// handle: at most `limit + 1` bytes are ever read (`Read::take`), so a file at
+/// or below the cap is read in full while an oversize file yields exactly
+/// `limit + 1` bytes and is rejected with an error — never truncated, never
+/// partially emitted. The cap is enforced by the read itself, not by metadata,
+/// so a file that grows after the open cannot exceed it.
+///
+/// SixD: the buffer is preallocated from the same guarded handle's metadata
+/// (fstat on the open fd), ceilinged at `limit + 1` so a far-oversize file
+/// cannot drive a proportionally large allocation. The hint is a pure
+/// optimization: acceptance is still decided by the bounded read and its
+/// length check, never by metadata alone, and a stale or unavailable hint
+/// only costs the incremental growth the preallocation removed.
 pub(crate) fn read_vault_content(path: &Path) -> Result<String> {
-    let mut file = open_vault_content(path)?;
-    let mut content = String::new();
-    file.read_to_string(&mut content)
+    decode_content(path, open_vault_content(path)?)
+}
+fn decode_content(path: &Path, file: fs::File) -> Result<String> {
+    // Preallocation hint from the same guarded handle (fstat, no separate
+    // stat): ceilinged at limit+1 so the allocation stays bounded regardless
+    // of the file's real size. Fail-safe: any error or staleness degrades to
+    // an empty hint, and correctness never depends on it.
+    let hint = file.metadata().map(|md| md.len()).unwrap_or(0);
+    let cap = usize::try_from(hint.min(MAX_FILE_BYTES.saturating_add(1))).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(cap);
+    // Read at most limit+1 bytes from the same guarded handle. A file at or
+    // below the cap yields its full content; an oversize file yields exactly
+    // limit+1 bytes, which the length check below rejects.
+    file.take(MAX_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
         .with_context(|| format!("failed to read {}", path.display()))?;
-    Ok(content)
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        bail!(
+            "file exceeds the {} MiB per-file content limit: {}",
+            MAX_FILE_BYTES / (1024 * 1024),
+            path.display()
+        );
+    }
+    String::from_utf8(bytes)
+        .with_context(|| format!("failed to decode UTF-8 content: {}", path.display()))
 }
 
 /// Size of a vault file, obtained from the same guarded handle used for
@@ -337,6 +371,7 @@ pub(crate) fn read_vault_content(path: &Path) -> Result<String> {
 /// reading any content. Fails closed: symlinked intermediate or final
 /// components and non-regular files are rejected rather than followed, so a
 /// path swapped between scan and stat cannot leak another file's size.
+#[cfg(test)]
 fn vault_file_size(path: &Path) -> Result<u64> {
     let file = open_vault_content(path)?;
     Ok(file.metadata()?.len())
@@ -347,46 +382,17 @@ fn is_markdown_path(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "md")
 }
 
-/// Walk the vault from `root` and collect every readable markdown file,
-/// WITHOUT sorting (Order16).
+/// Collect every readable markdown file under `root`, WITHOUT sorting
+/// (Order16).
 ///
-/// Boundary rules and traversal checks are identical to
-/// `collect_content_files`; only the final sort is omitted. Callers that
-/// need deterministic path order must sort the result themselves.
-pub(crate) fn collect_content_files_unsorted(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-
-    for result in WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| {
-            // Prune excluded directories.
-            if entry.file_type().is_dir() {
-                let rel = entry.path().strip_prefix(root).unwrap_or(entry.path());
-                if path_has_excluded_component(rel) {
-                    return false;
-                }
-            }
-            true
-        })
-    {
-        let entry = match result {
-            Ok(entry) => entry,
-            Err(err) => bail!("vault traversal failed: {err}"),
-        };
-
-        let ft = entry.file_type();
-        // Skip symlinks (walkdir does not follow them, but be explicit).
-        if ft.is_symlink() {
-            continue;
-        }
-        // Only regular markdown files.
-        if ft.is_file() && is_markdown_path(entry.path()) {
-            files.push(entry.path().to_path_buf());
-        }
-    }
-
-    Ok(files)
+/// DIR-02: delegates to the bounded parallel collector
+/// `rank::collect_content_files_parallel`, which applies the same boundary
+/// rules (excluded directories pruned, symlinks skipped and never followed,
+/// only regular `.md` files returned) via fd-pinned, breadth-first
+/// enumeration. Only the final sort is omitted; callers that need
+/// deterministic path order must sort the result themselves.
+pub(crate) fn collect_content_files_unsorted(root: &Path) -> Result<Vec<rank::Listed>> {
+    rank::collect_content_files_parallel(root)
 }
 
 /// Walk the vault from `root` and collect every readable markdown file.
@@ -398,7 +404,7 @@ pub(crate) fn collect_content_files_unsorted(root: &Path) -> Result<Vec<PathBuf>
 ///
 /// Traversal failures (e.g. unreadable directories) are reported as errors so
 /// the command exits nonzero with a clear message.
-pub(crate) fn collect_content_files(root: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn collect_content_files(root: &Path) -> Result<Vec<rank::Listed>> {
     let mut files = collect_content_files_unsorted(root)?;
     files.sort();
     Ok(files)
@@ -425,8 +431,9 @@ fn cmd_list(vault: &Path, dir: &Option<String>, sizes: bool) -> Result<()> {
             .display()
             .to_string();
         if sizes {
-            let size =
-                vault_file_size(path).with_context(|| format!("failed to stat {relative}"))?;
+            let size = path
+                .size()
+                .with_context(|| format!("failed to stat {relative}"))?;
             println!("{:<60} {:>8}", relative, format_bytes(size));
         } else {
             println!("{}", relative);
@@ -455,8 +462,9 @@ fn cmd_list_json(vault: &Path, dir: &Option<String>, sizes: bool) -> Result<()> 
             .display()
             .to_string();
         if sizes {
-            let size =
-                vault_file_size(path).with_context(|| format!("failed to stat {relative}"))?;
+            let size = path
+                .size()
+                .with_context(|| format!("failed to stat {relative}"))?;
             results.push(serde_json::json!({"path": relative, "size_bytes": size}));
         } else {
             results.push(serde_json::json!({"path": relative}));
@@ -555,7 +563,8 @@ fn cmd_search(
             break;
         }
 
-        let content = read_vault_content(path)
+        let content = path
+            .read()
             .with_context(|| format!("failed to read {}", path.display()))?;
 
         // Check tag filter if specified (searches all frontmatter values)
@@ -582,7 +591,7 @@ fn cmd_search(
             };
 
             if matches {
-                results.push((path.clone(), line_num + 1, line.trim().to_string()));
+                results.push((path.to_path_buf(), line_num + 1, line.trim().to_string()));
                 count += 1;
                 file_matched = true;
                 if count >= limit {
@@ -593,7 +602,7 @@ fn cmd_search(
 
         // Cache the raw content for context display when this file matched.
         if file_matched && context.is_some() {
-            content_cache.insert(path.clone(), content);
+            content_cache.insert(path.to_path_buf(), content);
         }
     }
 
@@ -714,7 +723,8 @@ fn cmd_search_json(
     let mut content_cache: HashMap<PathBuf, String> = HashMap::new();
 
     for path in &files {
-        let content = read_vault_content(path)
+        let content = path
+            .read()
             .with_context(|| format!("failed to read {}", path.display()))?;
 
         // Tag filter: searches all frontmatter values (same rule as human mode).
@@ -738,13 +748,13 @@ fn cmd_search_json(
                 line_lower.contains(&query_lower)
             };
             if matches {
-                all_matches.push((path.clone(), line_num + 1, line.trim().to_string()));
+                all_matches.push((path.to_path_buf(), line_num + 1, line.trim().to_string()));
                 file_matched = true;
             }
         }
 
         if file_matched && context.is_some() {
-            content_cache.insert(path.clone(), content);
+            content_cache.insert(path.to_path_buf(), content);
         }
     }
 
@@ -899,8 +909,9 @@ fn cmd_stats(vault: &Path) -> Result<()> {
     let mut dirs: HashMap<String, u64> = HashMap::new();
 
     for path in &files {
-        let size =
-            vault_file_size(path).with_context(|| format!("failed to stat {}", path.display()))?;
+        let size = path
+            .size()
+            .with_context(|| format!("failed to stat {}", path.display()))?;
         total_files += 1;
         total_size += size;
 
@@ -953,8 +964,9 @@ fn cmd_stats_json(vault: &Path) -> Result<()> {
     let mut dirs: HashMap<String, u64> = HashMap::new();
 
     for path in &files {
-        let size =
-            vault_file_size(path).with_context(|| format!("failed to stat {}", path.display()))?;
+        let size = path
+            .size()
+            .with_context(|| format!("failed to stat {}", path.display()))?;
         total_files += 1;
         total_bytes += size;
 
@@ -1394,7 +1406,8 @@ fn build_full_graph(vault: &Path) -> Result<GraphData> {
     for path in &files {
         let relative = path.strip_prefix(vault).unwrap_or(path);
         let stem = relative.with_extension("").display().to_string();
-        let content = read_vault_content(path)
+        let content = path
+            .read()
             .with_context(|| format!("failed to read {}", path.display()))?;
         nodes.push(stem.clone());
         contents.push((stem, content));
@@ -1825,4 +1838,28 @@ mod guard_open_tests {
             "symlinked final component must be refused"
         );
     }
+}
+#[cfg(test)]
+#[test]
+fn enumerated_identity_survives_real_directory_replacement() -> anyhow::Result<()> {
+    let root = std::env::current_dir()?.join("target").join(format!(
+        "identity-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos()
+    ));
+    std::fs::create_dir(&root)?;
+    let sub = root.join("notes");
+    std::fs::create_dir(&sub)?;
+    std::fs::write(sub.join("test.md"), "original")?;
+    let files = collect_content_files(&root)?;
+    assert_eq!(files.len(), 1);
+    let item = &files[0];
+    assert_eq!(item.read()?, "original");
+    std::fs::rename(&sub, root.join("held"))?;
+    std::fs::create_dir(&sub)?;
+    std::fs::write(sub.join("test.md"), "substitute")?;
+    assert!(item.read().is_err());
+    Ok(())
 }
