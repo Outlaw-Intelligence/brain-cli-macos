@@ -83,3 +83,24 @@ for any particular real vault.
 The benchmark reports its own metadata. It does not compare against other tools,
 versions, or hardware, and no cross-run or cross-platform comparison is implied
 by the reported numbers.
+
+## Check retrieval quality separately from speed
+
+Run these from the repository root with the locked dependencies cached:
+
+```sh
+cargo test --offline --locked --test literal_citations
+python3 test_quality.py
+```
+
+The first check generates eight Markdown notes with search terms on different
+lines. It verifies the first result's relative path and exact line number for
+each term, then checks that an unrelated query returns no results. These are
+literal matches, not a test of translation or semantic similarity.
+
+The second check runs the existing release scorecard on 107 synthetic queries.
+Of 82 answerable queries, at least 74 must return the expected note first and
+at least 76 must return it in the first five. At most six citation errors are
+allowed, including missing notes. All 25 negative queries must return no hits,
+and the harness must report zero path leaks. These are regression thresholds,
+not accuracy guarantees for other collections.

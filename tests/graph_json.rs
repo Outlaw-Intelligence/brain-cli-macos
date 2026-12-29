@@ -281,15 +281,12 @@ fn json_flag_works_before_and_after_subcommand() {
         vec!["orphans", "--json"],
     ] {
         let r = run(&root, &args);
-        assert!(r.success, "{:?} must succeed: {}", &args, r.stderr);
+        assert!(r.success, "{:?} must succeed: {}", args, r.stderr);
         // stdout must be exactly one JSON object (parseable, no noise).
         let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap_or_else(|e| {
-            panic!(
-                "{:?} must emit one JSON object ({e}): {:?}",
-                &args, r.stdout
-            )
+            panic!("{:?} must emit one JSON object ({e}): {:?}", args, r.stdout)
         });
-        assert!(v.is_object(), "{:?} must emit a JSON object", &args);
+        assert!(v.is_object(), "{:?} must emit a JSON object", args);
     }
 }
 
